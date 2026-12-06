@@ -1460,7 +1460,8 @@ void tcp_rst_do(const struct ctx *c, struct tcp_tap_conn *conn,
 		return;
 
 	/* Send RST on tap */
-	tcp_send_flag(c, conn, RST, now);
+	if (tcp_send_flag(c, conn, RST, now))
+		flow_dbg(conn, "Failed to send RST to tap");
 
 	tcp_sock_rst(c, conn, now);
 }
