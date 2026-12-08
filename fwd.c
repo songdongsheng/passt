@@ -851,77 +851,9 @@ static bool is_dns_flow(uint8_t proto, const struct flowside *ini)
 }
 
 /**
- * fwd_guest_accessible4() - Is IPv4 address guest-accessible
+ * fwd_guest_accessible() - Is address guest-accessible
  * @c:		Execution context
- * @addr:	Host visible IPv4 address
- *
- * Return: true if @addr on the host is accessible to the guest without
- *         translation, false otherwise
- */
-static bool fwd_guest_accessible4(const struct ctx *c,
-				  const struct in_addr *addr)
-{
-	const struct guest_addr *a;
-	const struct in_addr *a4;
-
-	if (IN4_IS_ADDR_LOOPBACK(addr))
-		return false;
-
-	/* In socket interfaces 0.0.0.0 generally means "any" or unspecified,
-	 * however on the wire it can mean "this host on this network".  Since
-	 * that has a different meaning for host and guest, we can't let it
-	 * through untranslated.
-	 */
-	if (IN4_IS_ADDR_UNSPECIFIED(addr))
-		return false;
-
-	/* For IPv4, addr_seen is initialised to addr, so is always a valid
-	 * address
-	 */
-	a = fwd_get_addr(c, AF_INET, true, CONF_ADDR_ANY);
-	a4 = a ? inany_v4(&a->addr) : NULL;
-	if ((a4 && IN4_ARE_ADDR_EQUAL(addr, a4)) ||
-	    IN4_ARE_ADDR_EQUAL(addr, &c->ip4.addr_seen))
-		return false;
-
-	return true;
-}
-
-/**
- * fwd_guest_accessible6() - Is IPv6 address guest-accessible
- * @c:		Execution context
- * @addr:	Host visible IPv6 address
- *
- * Return: true if @addr on the host is accessible to the guest without
- *         translation, false otherwise
- */
-static bool fwd_guest_accessible6(const struct ctx *c,
-				  const struct in6_addr *addr)
-{
-	const struct guest_addr *a;
-
-	if (IN6_IS_ADDR_LOOPBACK(addr))
-		return false;
-
-	a = fwd_get_addr(c, AF_INET6, true, CONF_ADDR_ANY);
-	if (a && IN6_ARE_ADDR_EQUAL(addr, &a->addr.a6))
-		return false;
-
-	/* For IPv6, addr_seen starts unspecified, because we don't know what LL
-	 * address the guest will take until we see it.  Only check against it
-	 * if it has been set to a real address.
-	 */
-	if (!IN6_IS_ADDR_UNSPECIFIED(&c->ip6.addr_seen) &&
-	    IN6_ARE_ADDR_EQUAL(addr, &c->ip6.addr_seen))
-		return false;
-
-	return true;
-}
-
-/**
- * fwd_guest_accessible() - Is IPv[46] address guest-accessible
- * @c:		Execution context
- * @addr:	Host visible IPv[46] address
+ * @addr:	Host visible address (IPv4 or IPv6)
  *
  * Return: true if @addr on the host is accessible to the guest without
  *         translation, false otherwise
@@ -929,12 +861,40 @@ static bool fwd_guest_accessible6(const struct ctx *c,
 static bool fwd_guest_accessible(const struct ctx *c,
 				 const union inany_addr *addr)
 {
-	const struct in_addr *a4 = inany_v4(addr);
+	const struct guest_addr *a;
 
-	if (a4)
-		return fwd_guest_accessible4(c, a4);
+	if (inany_is_loopback(addr))
+		return false;
 
-	return fwd_guest_accessible6(c, &addr->a6);
+	/* In socket interfaces 0.0.0.0 generally means "any" or unspecified,
+	 * however on the wire it can mean "this host on this network".  Since
+	 * that has a different meaning for host and guest, we can't let it
+	 * through untranslated.
+	 */
+	if (inany_is_unspecified(addr))
+		return false;
+
+	/* Check against all configured guest addresses */
+	for_each_addr(a, c->addrs, c->addr_count, AF_UNSPEC) {
+		if (inany_equals(addr, &a->addr))
+			return false;
+	}
+
+	/* Also check addr_seen: it tracks the address the guest is actually
+	 * using, which may differ from configured addresses.
+	 */
+	if (inany_equals4(addr, &c->ip4.addr_seen))
+		return false;
+
+	/* For IPv6, addr_seen starts unspecified, because we don't know what LL
+	 * address the guest will take until we see it.  Only check against it
+	 * if it has been set to a real address.
+	 */
+	if (!IN6_IS_ADDR_UNSPECIFIED(&c->ip6.addr_seen) &&
+	    inany_equals6(addr, &c->ip6.addr_seen))
+		return false;
+
+	return true;
 }
 
 /**
