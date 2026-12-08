@@ -250,8 +250,7 @@ void fwd_neigh_table_init(const struct ctx *c)
  * @flags:	CONF_ADDR_* flags for this address
  * @prefix_len:	Prefix length in IPv6 format (96-128 for IPv4-mapped)
  *
- * Find the first existing entry of the same address family and
- * overwrite it, or create a new one if none exists
+ * Update the existing entry for @addr, if any, or append a new one
  */
 void fwd_set_addr(struct ctx *c, const union inany_addr *addr,
 		  uint8_t flags, int prefix_len)
@@ -260,8 +259,10 @@ void fwd_set_addr(struct ctx *c, const union inany_addr *addr,
 
 	assert(flags);
 
-	for_each_addr(a, c->addrs, c->addr_count, inany_af(addr))
-		goto found;
+	for_each_addr(a, c->addrs, c->addr_count, inany_af(addr)) {
+		if (inany_equals(&a->addr, addr))
+			goto found;
+	}
 
 	if (c->addr_count >= MAX_GUEST_ADDRS)
 		return;

@@ -303,6 +303,7 @@ static int pasta_conf_addrs(const struct ctx *c, sa_family_t af, int ifi,
 			    bool no_copy)
 {
 	const struct guest_addr *a;
+	int rc = 0;
 
 	if (!ifi)
 		return 0;
@@ -310,21 +311,23 @@ static int pasta_conf_addrs(const struct ctx *c, sa_family_t af, int ifi,
 	if (!no_copy)
 		return nl_addr_dup(nl_sock, ifi, nl_sock_ns, c->pasta_ifi, af);
 
-	a = fwd_get_addr(c, af, true, CONF_ADDR_ANY);
-	if (!a)
-		return 0;
+	for_each_addr(a, c->addrs, c->addr_count, af) {
+		if (af == AF_INET) {
+			const struct in_addr *a4;
+			int plen = 0;
 
-	if (af == AF_INET) {
-		const struct in_addr *a4;
-		int plen = 0;
-
-		a4 = inany_prefix_v4(&a->addr, a->prefix_len, &plen);
-		return nl_addr_set(nl_sock_ns, c->pasta_ifi, AF_INET,
-				   a4, plen);
+			a4 = inany_prefix_v4(&a->addr, a->prefix_len, &plen);
+			rc = nl_addr_set(nl_sock_ns, c->pasta_ifi, AF_INET,
+					 a4, plen);
+		} else {
+			rc = nl_addr_set(nl_sock_ns, c->pasta_ifi, AF_INET6,
+					 &a->addr.a6, a->prefix_len);
+		}
+		if (rc < 0)
+			break;
 	}
 
-	return nl_addr_set(nl_sock_ns, c->pasta_ifi, AF_INET6,
-			   &a->addr.a6, a->prefix_len);
+	return rc;
 }
 
 /**
