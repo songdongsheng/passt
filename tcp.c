@@ -1948,6 +1948,7 @@ static int tcp_data_from_tap(const struct ctx *c, struct tcp_tap_conn *conn,
 	uint32_t max_ack_seq = conn->seq_ack_from_tap;
 	uint32_t seq_from_tap = conn->seq_from_tap;
 	struct msghdr mh = { .msg_iov = tcp_iov };
+	bool old_data = false;
 	size_t len;
 	ssize_t n;
 
@@ -2061,8 +2062,15 @@ static int tcp_data_from_tap(const struct ctx *c, struct tcp_tap_conn *conn,
 		 *          ^ seq
 		 *    (seq_from_tap < seq)
 		 */
-		if (SEQ_GE(seq_from_tap, seq) && SEQ_LE(seq + len, seq_from_tap))
+		if (SEQ_GE(seq_from_tap, seq) &&
+		    SEQ_LE(seq + len, seq_from_tap)) {
+			/* Data we already have: the guest didn't see our ACK
+			 * for it, and might never send anything else, so reply
+			 * with one in any case (RFC 9293, 3.10.7.4).
+			 */
+			old_data = true;
 			continue;
+		}
 
 		if (SEQ_LT(seq_from_tap, seq)) {
 			if (keep == -1)
@@ -2178,7 +2186,7 @@ out:
 
 		conn_event(c, conn, TAP_FIN_RCVD, now);
 	} else {
-		if (tcp_send_flag(c, conn, ACK_IF_NEEDED, now))
+		if (tcp_send_flag(c, conn, old_data ? ACK : ACK_IF_NEEDED, now))
 			return -1;
 	}
 
