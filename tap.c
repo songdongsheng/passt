@@ -1504,13 +1504,29 @@ static void tap_start_connection(const struct ctx *c)
 }
 
 /**
+ * tap_sock_set_bufs() - Enlarge buffers of the stream socket to the guest
+ * @c:		Execution context, with fd_tap set
+ */
+static void tap_sock_set_bufs(const struct ctx *c)
+{
+	int v = INT_MAX / 2;
+
+	if (!c->low_rmem &&
+	    setsockopt(c->fd_tap, SOL_SOCKET, SO_RCVBUF, &v, sizeof(v)))
+		trace("tap: failed to set SO_RCVBUF to %i", v);
+
+	if (!c->low_wmem &&
+	    setsockopt(c->fd_tap, SOL_SOCKET, SO_SNDBUF, &v, sizeof(v)))
+		trace("tap: failed to set SO_SNDBUF to %i", v);
+}
+
+/**
  * tap_listen_handler() - Handle new connection on listening socket
  * @c:		Execution context
  * @events:	epoll events
  */
 void tap_listen_handler(struct ctx *c, uint32_t events)
 {
-	int v = INT_MAX / 2;
 	struct ucred ucred;
 	socklen_t len;
 
@@ -1549,14 +1565,7 @@ void tap_listen_handler(struct ctx *c, uint32_t events)
 	if (!getsockopt(c->fd_tap, SOL_SOCKET, SO_PEERCRED, &ucred, &len))
 		info("accepted connection from PID %i", ucred.pid);
 
-	if (!c->low_rmem &&
-	    setsockopt(c->fd_tap, SOL_SOCKET, SO_RCVBUF, &v, sizeof(v)))
-		trace("tap: failed to set SO_RCVBUF to %i", v);
-
-	if (!c->low_wmem &&
-	    setsockopt(c->fd_tap, SOL_SOCKET, SO_SNDBUF, &v, sizeof(v)))
-		trace("tap: failed to set SO_SNDBUF to %i", v);
-
+	tap_sock_set_bufs(c);
 	tap_start_connection(c);
 }
 
@@ -1646,7 +1655,17 @@ void tap_backend_init(struct ctx *c)
 	}
 
 	if (c->fd_tap != -1) { /* Passed as --fd */
+		socklen_t sl = sizeof(int);
+		int type;
+
 		assert(c->one_off);
+
+		/* Size it like an accepted socket, but only if it's one */
+		if (c->mode == MODE_PASST &&
+		    !getsockopt(c->fd_tap, SOL_SOCKET, SO_TYPE, &type, &sl) &&
+		    type == SOCK_STREAM)
+			tap_sock_set_bufs(c);
+
 		tap_start_connection(c);
 		return;
 	}
