@@ -1516,13 +1516,10 @@ static bool conf_addr(struct ctx *c, char *arg, uint8_t opt_n)
 		goto bad;
 
 	fwd_set_addr(c, &addr, CONF_ADDR_USER, prefix_len);
-	if (a4) {
+	if (a4)
 		c->ip4.no_copy_addrs = true;
-		c->ip4.addr_fixed = true;
-	} else {
+	else
 		c->ip6.no_copy_addrs = true;
-		c->ip6.addr_fixed = true;
-	}
 
 	return is_prefix;
 

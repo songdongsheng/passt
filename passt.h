@@ -102,8 +102,6 @@ struct guest_addr {
  * @dns_host_resolv:	@dns_host comes from host's resolv.conf: follow changes
  * @no_copy_routes:	Don't copy all routes when configuring target namespace
  * @no_copy_addrs:	Don't copy all addresses when configuring namespace
- * @addr_fixed:		Address was given explicitly (-a): don't update
- *			addr_seen from traffic observed on tap
  */
 struct ip4_ctx {
 	/* PIF_TAP addresses */
@@ -124,7 +122,6 @@ struct ip4_ctx {
 	bool dns_host_resolv;
 	bool no_copy_routes;
 	bool no_copy_addrs;
-	bool addr_fixed;
 };
 
 /**
@@ -146,8 +143,6 @@ struct ip4_ctx {
  * @dns_host_resolv:	@dns_host comes from host's resolv.conf: follow changes
  * @no_copy_routes:	Don't copy all routes when configuring target namespace
  * @no_copy_addrs:	Don't copy all addresses when configuring namespace
- * @addr_fixed:		Address was given explicitly (-a): don't update
- *			addr_seen from traffic observed on tap
  */
 struct ip6_ctx {
 	/* PIF_TAP addresses */
@@ -170,7 +165,6 @@ struct ip6_ctx {
 	bool dns_host_resolv;
 	bool no_copy_routes;
 	bool no_copy_addrs;
-	bool addr_fixed;
 };
 
 #include <netinet/if_ether.h>

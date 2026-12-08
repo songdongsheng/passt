@@ -779,7 +779,7 @@ resume:
 		if (tap_filter_address(now, AF_INET, &iph->saddr, &iph->daddr))
 			continue;
 
-		if (!c->ip4.addr_fixed &&
+		if (!fwd_get_addr(c, AF_INET, true, CONF_ADDR_USER) &&
 		    iph->saddr && c->ip4.addr_seen.s_addr != iph->saddr)
 			c->ip4.addr_seen.s_addr = iph->saddr;
 
@@ -1042,7 +1042,7 @@ resume:
 		if (IN6_IS_ADDR_LINKLOCAL(saddr)) {
 			c->ip6.addr_ll_seen = *saddr;
 
-			if (!c->ip6.addr_fixed &&
+			if (!fwd_get_addr(c, AF_INET6, true, CONF_ADDR_USER) &&
 			    IN6_IS_ADDR_UNSPECIFIED(&c->ip6.addr_seen)) {
 				c->ip6.addr_seen = *saddr;
 			}
@@ -1053,7 +1053,7 @@ resume:
 
 				fwd_set_addr(c, &addr, CONF_ADDR_GEN, 64);
 			}
-		} else if (!c->ip6.addr_fixed &&
+		} else if (!fwd_get_addr(c, AF_INET6, true, CONF_ADDR_USER) &&
 			   !IN6_IS_ADDR_UNSPECIFIED(saddr)) {
 			c->ip6.addr_seen = *saddr;
 		}
