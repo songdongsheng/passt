@@ -42,7 +42,7 @@ static bool ignore_arp(const struct ctx *c,
 		       const struct arphdr *ah, const struct arpmsg *am)
 {
 	const struct guest_addr *a;
-	const struct in_addr *a4;
+	union inany_addr addr;
 
 	if (ah->ar_hrd != htons(ARPHRD_ETHER)	||
 	    ah->ar_pro != htons(ETH_P_IP)	||
@@ -56,13 +56,12 @@ static bool ignore_arp(const struct ctx *c,
 	    !memcmp(am->sip, am->tip, sizeof(am->sip)))
 		return true;
 
-	/* Don't resolve the guest's assigned address, either. */
-	a = fwd_get_addr(c, AF_INET, true, CONF_ADDR_ANY);
-	if (!a)
-		return false;
-	a4 = inany_v4(&a->addr);
-	if (a4 && !memcmp(am->tip, a4, sizeof(am->tip)))
-		return true;
+	/* Don't resolve any of the guest's addresses */
+	inany_from_af(&addr, AF_INET, am->tip);
+	for_each_addr(a, c->addrs, c->addr_count, AF_INET) {
+		if (inany_equals(&addr, &a->addr))
+			return true;
+	}
 
 	return false;
 }
