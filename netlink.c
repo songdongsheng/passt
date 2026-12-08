@@ -784,20 +784,21 @@ int nl_addr_set_ll_nodad(int s, unsigned int ifi)
 }
 
 /**
- * nl_addr_get() - Get most specific global address, given interface and family
+ * nl_addr_get_all() - Get all addresses for a given interface into ctx
+ * @c:		Execution context
  * @s:		Netlink socket
- * @ifi:	Interface index in outer network namespace
- * @af:		Address family
- * @addr:	Global address to fill
- * @prefix_len:	Mask or prefix length, to fill
- * @addr_l:	Link-scoped address to fill (for IPv6)
+ * @ifi:	Interface index
+ * @af:		Address family (AF_INET or AF_INET6)
  *
- * Return: 0 on success, negative error code on failure
+ * Populates c->addrs[] with all non-deprecated addresses from the interface.
+ * For IPv6, also captures link-local address in c->ip6.our_tap_ll.
+ * Skips IPv6 link-local addresses for the main array. The address with the
+ * longest prefix is added first, so that it's the one we assign to the guest.
+ *
+ * Return: number of addresses added, or negative error code on failure
  */
-int nl_addr_get(int s, unsigned int ifi, sa_family_t af,
-		void *addr, int *prefix_len, void *addr_l)
+int nl_addr_get_all(struct ctx *c, int s, unsigned int ifi, sa_family_t af)
 {
-	uint8_t prefix_max = 0, prefix_max_ll = 0;
 	struct req_t {
 		struct nlmsghdr nlh;
 		struct ifaddrmsg ifa;
@@ -805,6 +806,11 @@ int nl_addr_get(int s, unsigned int ifi, sa_family_t af,
 		.ifa.ifa_family    = af,
 		.ifa.ifa_index     = ifi,
 	};
+	int best = 0, n = 0, ll_plen = 0, i;
+	struct {
+		union inany_addr addr;
+		int prefix_len;
+	} found[MAX_GUEST_ADDRS];
 	struct nlmsghdr *nh;
 	char buf[NLBUFSIZ];
 	ssize_t status;
@@ -821,27 +827,62 @@ int nl_addr_get(int s, unsigned int ifi, sa_family_t af,
 
 		for (rta = IFA_RTA(ifa), na = IFA_PAYLOAD(nh); RTA_OK(rta, na);
 		     rta = RTA_NEXT(rta, na)) {
-			if ((af == AF_INET  && rta->rta_type != IFA_LOCAL) ||
-			    (af == AF_INET6 && rta->rta_type != IFA_ADDRESS))
+			if (af == AF_INET && rta->rta_type != IFA_LOCAL)
+				continue;
+			if (af == AF_INET6 && rta->rta_type != IFA_ADDRESS)
 				continue;
 
-			if (ifa->ifa_prefixlen > prefix_max && addr &&
-			    (af == AF_INET || ifa->ifa_scope < RT_SCOPE_LINK)) {
-				memcpy(addr, RTA_DATA(rta), RTA_PAYLOAD(rta));
-
-				prefix_max = *prefix_len = ifa->ifa_prefixlen;
+			/* Skip link-local addresses (auto-configured by the
+			 * kernel), but keep the IPv6 one with the longest
+			 * prefix as ours
+			 */
+			if (ifa->ifa_scope == RT_SCOPE_LINK) {
+				if (af == AF_INET ||
+				    ifa->ifa_prefixlen <= ll_plen)
+					continue;
+				memcpy(&c->ip6.our_tap_ll, RTA_DATA(rta),
+				       sizeof(c->ip6.our_tap_ll));
+				ll_plen = ifa->ifa_prefixlen;
+				continue;
 			}
 
-			if (addr_l &&
-			    af == AF_INET6 && ifa->ifa_scope == RT_SCOPE_LINK &&
-			    ifa->ifa_prefixlen > prefix_max_ll) {
-				memcpy(addr_l, RTA_DATA(rta), RTA_PAYLOAD(rta));
+			if (n >= MAX_GUEST_ADDRS)
+				continue;
 
-				prefix_max_ll = ifa->ifa_prefixlen;
-			}
+			inany_from_af(&found[n].addr, af, RTA_DATA(rta));
+			found[n].prefix_len = ifa->ifa_prefixlen;
+			if (af == AF_INET)
+				found[n].prefix_len += 96;
+
+			if (found[n].prefix_len > found[best].prefix_len)
+				best = n;
+			n++;
 		}
 	}
-	return status;
+
+	if (status < 0)
+		return status;
+
+	/* The first address of each family in c->addrs[] is the one we assign
+	 * via DHCP, DHCPv6 and NDP (see fwd_get_addr()). If there are several,
+	 * we want the one with the longest prefix, as that's likely the most
+	 * specific assignment, e.g. a /128 from DHCPv6 rather than a /64 from
+	 * SLAAC: add it first, then the others in the order reported by the
+	 * kernel.
+	 */
+	if (n) {
+		fwd_set_addr(c, &found[best].addr, CONF_ADDR_HOST,
+			     found[best].prefix_len);
+	}
+
+	for (i = 0; i < n; i++) {
+		if (i != best) {
+			fwd_set_addr(c, &found[i].addr, CONF_ADDR_HOST,
+				     found[i].prefix_len);
+		}
+	}
+
+	return n;
 }
 
 /**

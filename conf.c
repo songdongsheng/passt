@@ -635,8 +635,6 @@ static unsigned int conf_ip4(struct ctx *c, unsigned int ifi)
 	const struct guest_addr *a;
 	const struct in_addr *a4;
 
-	a = fwd_get_addr(c, AF_INET, true, CONF_ADDR_ANY);
-
 	if (!ifi)
 		ifi = nl_get_ext_if(nl_sock, AF_INET);
 
@@ -655,26 +653,20 @@ static unsigned int conf_ip4(struct ctx *c, unsigned int ifi)
 		}
 	}
 
+	a = fwd_get_addr(c, AF_INET, true, CONF_ADDR_USER);
 	if (!a) {
-		struct in_addr addr = { 0 };
-		int prefix_len = 0;
-		int rc = nl_addr_get(nl_sock, ifi, AF_INET,
-				     &addr, &prefix_len, NULL);
+		int rc = nl_addr_get_all(c, nl_sock, ifi, AF_INET);
+
 		if (rc < 0) {
-			debug("Couldn't discover IPv4 address: %s",
+			debug("Couldn't discover IPv4 addresses: %s",
 			      strerror_(-rc));
 			return 0;
 		}
-		if (IN4_IS_ADDR_UNSPECIFIED(&addr)) {
-			warn("Host returned address 0.0.0.0");
+		a = fwd_get_addr(c, AF_INET, true, CONF_ADDR_HOST);
+		if (!rc || !a)
 			return 0;
-		}
-		fwd_set_addr(c, &inany_from_v4(addr), CONF_ADDR_HOST,
-			     prefix_len + 96);
 	}
 
-	a = fwd_get_addr(c, AF_INET, true, CONF_ADDR_ANY);
-	assert(a);
 	a4 = inany_v4(&a->addr);
 	assert(a4);
 	ip4->addr_seen = *a4;
@@ -723,8 +715,6 @@ static unsigned int conf_ip6(struct ctx *c, unsigned int ifi)
 {
 	struct ip6_ctx *ip6 = &c->ip6;
 	const struct guest_addr *a;
-	union inany_addr addr;
-	int prefix_len = 0;
 	int rc;
 
 	if (!ifi)
@@ -744,23 +734,25 @@ static unsigned int conf_ip6(struct ctx *c, unsigned int ifi)
 		}
 	}
 
-	rc = nl_addr_get(nl_sock, ifi, AF_INET6, &addr.a6,
-			 &prefix_len, &ip6->our_tap_ll);
-	if (rc < 0) {
-		debug("Couldn't discover IPv6 address: %s", strerror_(-rc));
-		return 0;
-	}
-
-	a = fwd_get_addr(c, AF_INET6, true, CONF_ADDR_ANY);
+	a = fwd_get_addr(c, AF_INET6, true, CONF_ADDR_USER);
 	if (!a) {
-		if (IN6_IS_ADDR_UNSPECIFIED(&addr))
+		rc = nl_addr_get_all(c, nl_sock, ifi, AF_INET6);
+		if (rc < 0) {
+			debug("Couldn't discover IPv6 addresses: %s",
+			      strerror_(-rc));
 			return 0;
-
-		fwd_set_addr(c, &addr, CONF_ADDR_HOST, prefix_len);
-		ip6->addr_seen = addr.a6;
+		}
+		a = fwd_get_addr(c, AF_INET6, true, CONF_ADDR_HOST);
 	} else {
-		ip6->addr_seen = a->addr.a6;
+		rc = nl_addr_get_ll(nl_sock, ifi, &ip6->our_tap_ll);
+		if (rc < 0) {
+			debug("Couldn't get link-local address: %s",
+			      strerror_(-rc));
+		}
 	}
+
+	if (a)
+		ip6->addr_seen = a->addr.a6;
 
 	if (IN6_IS_ADDR_LINKLOCAL(&ip6->guest_gw))
 		ip6->our_tap_ll = ip6->guest_gw;
