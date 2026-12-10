@@ -90,6 +90,7 @@ run() {
 	test pasta_options/dns_host_follow
 	test pasta_options/multipath_gateway
 	teardown pasta_options
+	exeter pasta_options/auto_scan.sh
 
 	setup build
 	test pasta_podman/bats

@@ -67,7 +67,7 @@ ASSETS = $(DOWNLOAD_ASSETS) $(LOCAL_ASSETS)
 
 EXETER_PYPATH = exeter/py3
 EXETER_PYTHON = build/build.py
-EXETER_BATS = smoke/smoke.sh.bats \
+EXETER_BATS = smoke/smoke.sh.bats pasta_options/auto_scan.sh.bats \
 	$(EXETER_PYTHON:%=%.bats) build/static_checkers.sh.bats
 BATS_FILES = $(EXETER_BATS) \
 	podman/test/system/505-networking-pasta.bats
