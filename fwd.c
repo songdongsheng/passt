@@ -689,51 +689,47 @@ static bool has_scan_rules(const struct fwd_table *fwd, uint8_t proto)
 }
 
 /**
- * fwd_scan_ports_tcp() - Scan /proc to update TCP forwarding map
- * @fwd:	Forwarding table
- * @scan:	Scanning state to update
- * @exclude:	Ports to _not_ forward
+ * fwd_scan_ports_pif() - Scan /proc to update forwarding maps for a given pif
+ * @fwd:		Forwarding table
+ * @tcp:		TCP scanning state to update
+ * @udp:		UDP scanning state to update
+ * @exclude_tcp:	TCP ports to _not_ forward
+ * @exclude_udp:	UDP ports to _not_ forward
  */
-static void fwd_scan_ports_tcp(const struct fwd_table *fwd,
-			       struct fwd_scan *scan, const uint8_t *exclude)
+static void fwd_scan_ports_pif(const struct fwd_table *fwd,
+			       struct fwd_scan *tcp, struct fwd_scan *udp,
+			       const uint8_t *exclude_tcp,
+			       const uint8_t *exclude_udp)
 {
-	if (!has_scan_rules(fwd, IPPROTO_TCP))
+	bool scan_tcp = has_scan_rules(fwd, IPPROTO_TCP);
+	bool scan_udp = has_scan_rules(fwd, IPPROTO_UDP);
+	uint8_t *scan_map;
+
+	if (!scan_tcp && !scan_udp)
 		return;
-
-	memset(scan->map, 0, PORT_BITMAP_SIZE);
-	procfs_scan_listen(scan->scan4, TCP_LISTEN, scan->map);
-	procfs_scan_listen(scan->scan6, TCP_LISTEN, scan->map);
-	bitmap_and_not(scan->map, PORT_BITMAP_SIZE, scan->map, exclude);
-}
-
-/**
- * fwd_scan_ports_udp() - Scan /proc to update UDP forwarding map
- * @fwd:	Forwarding table
- * @scan:	Scanning state to update
- * @tcp_scan:	Corresponding TCP scanning state
- * @exclude:	Ports to _not_ forward
- */
-static void fwd_scan_ports_udp(const struct fwd_table *fwd,
-			       struct fwd_scan *scan,
-			       const struct fwd_scan *tcp_scan,
-			       const uint8_t *exclude)
-{
-	if (!has_scan_rules(fwd, IPPROTO_UDP))
-		return;
-
-	memset(scan->map, 0, PORT_BITMAP_SIZE);
-	procfs_scan_listen(scan->scan4, UDP_LISTEN, scan->map);
-	procfs_scan_listen(scan->scan6, UDP_LISTEN, scan->map);
 
 	/* Also forward UDP ports with the same numbers as bound TCP ports.
 	 * This is useful for a handful of protocols (e.g. iperf3) where a TCP
 	 * control port is used to set up transfers on a corresponding UDP
 	 * port.
+	 *
+	 * Use the UDP map for the raw TCP snapshot when needed, so TCP
+	 * exclusions don't affect UDP discovery.
+	 * Otherwise scan directly into the TCP map.  Disabled maps stay intact.
 	 */
-	procfs_scan_listen(tcp_scan->scan4, TCP_LISTEN, scan->map);
-	procfs_scan_listen(tcp_scan->scan6, TCP_LISTEN, scan->map);
+	scan_map = scan_udp ? udp->map : tcp->map;
+	memset(scan_map, 0, PORT_BITMAP_SIZE);
+	procfs_scan_listen(tcp->scan4, TCP_LISTEN, scan_map);
+	procfs_scan_listen(tcp->scan6, TCP_LISTEN, scan_map);
 
-	bitmap_and_not(scan->map, PORT_BITMAP_SIZE, scan->map, exclude);
+	if (scan_tcp)
+		bitmap_and_not(tcp->map, PORT_BITMAP_SIZE, scan_map, exclude_tcp);
+
+	if (scan_udp) {
+		procfs_scan_listen(udp->scan4, UDP_LISTEN, udp->map);
+		procfs_scan_listen(udp->scan6, UDP_LISTEN, udp->map);
+		bitmap_and_not(udp->map, PORT_BITMAP_SIZE, udp->map, exclude_udp);
+	}
 }
 
 /**
@@ -777,12 +773,10 @@ static void fwd_scan_ports(struct ctx *c)
 	current_listen_map(excl_udp_out, c->fwd[PIF_HOST], IPPROTO_UDP);
 	current_listen_map(excl_udp_in, c->fwd[PIF_SPLICE], IPPROTO_UDP);
 
-	fwd_scan_ports_tcp(c->fwd[PIF_SPLICE], &c->tcp.scan_out, excl_tcp_out);
-	fwd_scan_ports_tcp(c->fwd[PIF_HOST], &c->tcp.scan_in, excl_tcp_in);
-	fwd_scan_ports_udp(c->fwd[PIF_SPLICE], &c->udp.scan_out,
-			   &c->tcp.scan_out, excl_udp_out);
-	fwd_scan_ports_udp(c->fwd[PIF_HOST], &c->udp.scan_in,
-			   &c->tcp.scan_in, excl_udp_in);
+	fwd_scan_ports_pif(c->fwd[PIF_SPLICE], &c->tcp.scan_out,
+			   &c->udp.scan_out, excl_tcp_out, excl_udp_out);
+	fwd_scan_ports_pif(c->fwd[PIF_HOST], &c->tcp.scan_in,
+			   &c->udp.scan_in, excl_tcp_in, excl_udp_in);
 }
 
 /**
